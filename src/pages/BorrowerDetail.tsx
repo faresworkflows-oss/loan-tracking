@@ -1,7 +1,12 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AdminLayout, PageHeader, Panel, TableWrap, Th } from "@/components/admin-layout";
+import { EditBorrowerDialog } from "@/components/edit-borrower-dialog";
+import { EditHistory } from "@/components/edit-history";
 import { PaymentStatusBadge, RecordedBy } from "@/components/payment-status";
 import { StatusBadge } from "@/components/status-badge";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/lib/auth";
 import { formatDate, formatKES } from "@/lib/format";
 import {
   channelLabel,
@@ -19,6 +24,8 @@ export default function BorrowerDetailPage() {
   const { data: borrower, isLoading: borrowerLoading } = useBorrower(borrowerId);
   const { data: theirLoans } = useLoansForBorrower(borrowerId);
   const { data: theirPayments } = usePaymentsForBorrower(borrowerId);
+  const [editOpen, setEditOpen] = useState(false);
+  const isSuperAdmin = useAuth().role === "super_admin";
 
   if (borrowerLoading) {
     return (
@@ -46,13 +53,20 @@ export default function BorrowerDetailPage() {
         eyebrow="Borrower detail"
         title={borrower.full_name}
         action={
-          <div className="text-right">
-            <p className="text-muted-foreground text-[11px] tracking-[0.15em] uppercase">
-              Total owed
-            </p>
-            <p className="font-mono text-2xl font-bold tracking-tight tabular-nums">
-              {formatKES(owed)}
-            </p>
+          <div className="flex items-center gap-5">
+            {isSuperAdmin ? (
+              <Button variant="outline" onClick={() => setEditOpen(true)}>
+                Edit details
+              </Button>
+            ) : null}
+            <div className="text-right">
+              <p className="text-muted-foreground text-[11px] tracking-[0.15em] uppercase">
+                Total owed
+              </p>
+              <p className="font-mono text-2xl font-bold tracking-tight tabular-nums">
+                {formatKES(owed)}
+              </p>
+            </div>
           </div>
         }
       />
@@ -145,7 +159,11 @@ export default function BorrowerDetailPage() {
             </tbody>
           </TableWrap>
         </Panel>
+        {isSuperAdmin ? <EditHistory entity="borrower" entityId={borrower.id} /> : null}
       </div>
+      {isSuperAdmin ? (
+        <EditBorrowerDialog borrower={borrower} open={editOpen} onOpenChange={setEditOpen} />
+      ) : null}
     </AdminLayout>
   );
 }

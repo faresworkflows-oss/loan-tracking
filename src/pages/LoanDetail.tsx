@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AdminLayout, PageHeader, Panel, TableWrap, Th } from "@/components/admin-layout";
+import { EditHistory } from "@/components/edit-history";
+import { EditLoanDialog } from "@/components/edit-loan-dialog";
 import { InstallmentStatus } from "@/components/installment-status";
 import { PaymentStatusBadge, RecordedBy } from "@/components/payment-status";
 import { RecordPaymentDialog } from "@/components/record-payment-dialog";
@@ -34,6 +36,7 @@ export default function LoanDetailPage() {
   const { data: loanPenalties } = usePenaltiesForLoan(loanId);
   const requestStkPush = useRequestStkPush();
   const [recordOpen, setRecordOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   // Only the super admin handles money; employees can only look.
   const isSuperAdmin = useAuth().role === "super_admin";
   const today = todayLocal();
@@ -71,6 +74,10 @@ export default function LoanDetailPage() {
 
   const payments = loanPayments ?? [];
   const penalties = loanPenalties ?? [];
+  // Mirrors the database rule: money or penalties on the loan lock its amount and borrower.
+  const amountLocked =
+    payments.some((p) => !p.voided_at) ||
+    loan.schedule.some((i) => i.amount_paid > 0 || i.penalty > 0);
 
   return (
     <AdminLayout>
@@ -79,6 +86,11 @@ export default function LoanDetailPage() {
         title={`${loan.ref} · ${borrower?.full_name ?? "…"}`}
         action={
           <div className="flex items-center gap-5">
+            {isSuperAdmin && loan.rate_period === "week" ? (
+              <Button variant="outline" onClick={() => setEditOpen(true)}>
+                Edit loan
+              </Button>
+            ) : null}
             {isSuperAdmin && loan.status !== "completed" ? (
               <Button onClick={() => setRecordOpen(true)}>Record payment</Button>
             ) : null}
@@ -265,9 +277,13 @@ export default function LoanDetailPage() {
             </Panel>
           </TabsContent>
         </Tabs>
+        {isSuperAdmin ? <EditHistory entity="loan" entityId={loan.id} /> : null}
       </div>
       {isSuperAdmin ? (
-        <RecordPaymentDialog loan={loan} open={recordOpen} onOpenChange={setRecordOpen} />
+        <>
+          <RecordPaymentDialog loan={loan} open={recordOpen} onOpenChange={setRecordOpen} />
+          <EditLoanDialog loan={loan} locked={amountLocked} open={editOpen} onOpenChange={setEditOpen} />
+        </>
       ) : null}
     </AdminLayout>
   );
