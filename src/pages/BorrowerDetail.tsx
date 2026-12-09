@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AdminLayout, PageHeader, Panel, TableWrap, Th } from "@/components/admin-layout";
+import { BorrowerStatement } from "@/components/borrower-statement";
 import { EditBorrowerDialog } from "@/components/edit-borrower-dialog";
 import { EditHistory } from "@/components/edit-history";
 import { PaymentStatusBadge, RecordedBy } from "@/components/payment-status";
@@ -126,6 +127,8 @@ export default function BorrowerDetailPage() {
             </tbody>
           </TableWrap>
         </Panel>
+
+        <BorrowerStatement borrower={borrower} loans={loans} payments={payments} />
 
         <Panel title="Payment history" meta={`${payments.length} payments`}>
           <TableWrap>
