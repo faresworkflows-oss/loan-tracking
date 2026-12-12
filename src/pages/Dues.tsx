@@ -15,6 +15,7 @@ import {
   type DueItem,
 } from "@/lib/dues";
 import { formatDate, formatKES, pad2 } from "@/lib/format";
+import { BranchFilter, useBranchFilter } from "@/components/branch-filter";
 
 type Filter = "late" | "today" | "week" | "all";
 
@@ -77,8 +78,17 @@ export default function DuesPage() {
   const { data: staff } = useStaff();
   const [filter, setFilter] = useState<Filter>("late");
 
+  const branchFilter = useBranchFilter();
   const today = todayLocal();
-  const all = useMemo(() => collectDues(loans ?? [], today), [loans, today]);
+  const all = useMemo(
+    () =>
+      collectDues(
+        (loans ?? []).filter((l) => branchFilter.matches(l.branch_id)),
+        today,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loans, today, branchFilter.value],
+  );
   const summary = useMemo(() => summarizeDues(all), [all]);
 
   const counts = useMemo(() => {
@@ -101,7 +111,11 @@ export default function DuesPage() {
 
   return (
     <AdminLayout>
-      <PageHeader eyebrow="Collections" title="Dues" />
+      <PageHeader
+        eyebrow="Collections"
+        title="Dues"
+        action={<BranchFilter filter={branchFilter} />}
+      />
       <div className="space-y-6 p-6 md:p-8">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Card
@@ -199,7 +213,9 @@ export default function DuesPage() {
                       </td>
                       <td
                         className={`px-5 py-3 whitespace-nowrap ${
-                          r.bucket === "past_due" ? "text-coral font-medium" : "text-muted-foreground"
+                          r.bucket === "past_due"
+                            ? "text-coral font-medium"
+                            : "text-muted-foreground"
                         }`}
                       >
                         {timingText(r.daysLate)}

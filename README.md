@@ -14,7 +14,8 @@ Live: https://loan-tracking-alpha.vercel.app
 - **Loans**: create loans with weekly, every-2-weeks or monthly (every 4 weeks) repayments, and view each loan's repayment schedule and penalties.
 - **Payments**: every M-Pesa and manually recorded payment, with matching for unmatched till payments and voiding of wrong entries.
 - **Notifications**: a log of every SMS sent and whether it was delivered.
-- **Staff and Activity** (super admin only): add employees, assign borrowers to them one at a time or as a chosen list, reset passwords, and see who did what.
+- **Staff and Activity** (super admin only): add employees, assign borrowers to them one at a time or as a chosen list, reset passwords, and see who did what. Clicking a staff member's name opens their dashboard exactly as they see it, read only.
+- **Branches** (super admin only): add branches, put each employee in one, transfer them, and see how every branch is doing for any period (lending, outstanding, collections, collection rate, arrears, PAR 30, penalties, loans repaid). Loans, Dues, Payments and Borrowers can be filtered by branch.
 
 **Borrower portal**
 
@@ -25,7 +26,7 @@ Live: https://loan-tracking-alpha.vercel.app
 
 | Role | Can do |
 | --- | --- |
-| Super admin | Everything: creates loans, sends STK pushes, records, matches and voids payments, manages staff |
+| Super admin | Everything: creates loans, sends STK pushes, records, matches and voids payments, manages staff and branches |
 | Officer (employee) | Views their own clients, loans, payments and SMS log; adds borrowers, who are assigned to them |
 | Borrower | Read-only access to their own loans and statement |
 
@@ -41,6 +42,13 @@ The app hides buttons based on role, but the real enforcement is in the edge fun
 - Loans created under the old terms (10% a year, monthly repayments) keep their stored figures.
 
 The interest calculation lives in the `create_loan` Postgres function. `src/lib/loan-math.ts` only shows a preview in the app, so a rate change has to be made in both places.
+
+## Branch rules
+
+- Each staff member belongs to one branch and can be transferred. Their clients stay in the old branch and go to someone there (or to no one).
+- A borrower takes their employee's branch the first time they get one and never changes branch after that. Borrowers with no branch show as Unassigned.
+- A loan takes its borrower's branch when it is created, and payments count for their loan's branch.
+- The super admin can correct mistakes, with a reason that is kept in the edit history: a loan's branch, a borrower's branch (with or without all their loans), or an employee put in the wrong branch.
 
 ## Tech stack
 

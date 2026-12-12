@@ -5,6 +5,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { formatKES, formatShortDate } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
+import { StaffDashboardLink } from "@/components/view-as";
+import { formatPercent, periodFor, useBranchStats } from "@/lib/branches";
+import { branchHref } from "./Branches";
 import {
   borrowerName,
   channelLabel,
@@ -85,7 +88,7 @@ function TeamPerformancePanel() {
             active.map((m) => (
               <tr key={m.id} className="ledger-row">
                 <td className="px-5 py-3">
-                  {staffLabel(m)}
+                  <StaffDashboardLink member={m} />
                   {m.id === session?.user.id ? (
                     <span className="text-muted-foreground ml-2 text-xs">(you)</span>
                   ) : m.role === "super_admin" ? (
@@ -116,6 +119,67 @@ function TeamPerformancePanel() {
   );
 }
 
+const THIS_MONTH = periodFor("this_month");
+
+/** A short version of the Branches page for the overview: this month, key figures. */
+function BranchPerformancePanel() {
+  const { isLoading, branches, rows } = useBranchStats(THIS_MONTH);
+  if (isLoading || branches.length === 0) return null;
+  return (
+    <Panel title="Branch performance · this month" meta="">
+      <TableWrap>
+        <thead>
+          <tr className="border-b">
+            <Th>Branch</Th>
+            <Th right>Active loans</Th>
+            <Th right>Outstanding</Th>
+            <Th right>Collected</Th>
+            <Th right>Collection rate</Th>
+            <Th right>Past due</Th>
+            <Th right>PAR 30</Th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-white/5">
+          {rows.map((r) => (
+            <tr key={r.key} className="ledger-row">
+              <td className="px-5 py-3">
+                <Link to={branchHref(r)} className="hover:text-coral font-medium">
+                  {r.name}
+                </Link>
+              </td>
+              <td className="px-5 py-3 text-right font-mono tabular-nums">{r.activeLoans}</td>
+              <td className="px-5 py-3 text-right font-mono tabular-nums">
+                {formatKES(r.outstanding)}
+              </td>
+              <td className="px-5 py-3 text-right font-mono tabular-nums">
+                {formatKES(r.collected)}
+              </td>
+              <td className="px-5 py-3 text-right font-mono tabular-nums">
+                {formatPercent(r.collectionRate)}
+              </td>
+              <td
+                className={`px-5 py-3 text-right font-mono tabular-nums ${r.pastDueAmount > 0 ? "text-coral" : ""}`}
+              >
+                {formatKES(r.pastDueAmount)}
+              </td>
+              <td
+                className={`px-5 py-3 text-right font-mono tabular-nums ${(r.par30 ?? 0) > 0 ? "text-coral" : ""}`}
+              >
+                {formatPercent(r.par30)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </TableWrap>
+      <div className="border-t px-5 py-3 text-right">
+        <Link to="/branches" className="text-coral text-sm hover:underline">
+          All branch figures and other periods →
+        </Link>
+      </div>
+    </Panel>
+  );
+}
+
 export default function OverviewPage() {
   const {
     isLoading,
@@ -132,7 +196,10 @@ export default function OverviewPage() {
   if (isLoading) {
     return (
       <AdminLayout>
-        <PageHeader eyebrow={role === "super_admin" ? "Portfolio Overview" : "My portfolio"} title="Outstanding book & collections" />
+        <PageHeader
+          eyebrow={role === "super_admin" ? "Portfolio Overview" : "My portfolio"}
+          title="Outstanding book & collections"
+        />
         <div className="text-muted-foreground p-8 text-sm">Loading…</div>
       </AdminLayout>
     );
@@ -195,9 +262,13 @@ export default function OverviewPage() {
           />
         </div>
 
+        {role === "super_admin" ? <BranchPerformancePanel /> : null}
         {role === "super_admin" ? <TeamPerformancePanel /> : null}
 
-        <Panel title="Recent M-Pesa payments" meta={`matched ${matchedCount} / ${totalPaymentsCount}`}>
+        <Panel
+          title="Recent M-Pesa payments"
+          meta={`matched ${matchedCount} / ${totalPaymentsCount}`}
+        >
           <TableWrap>
             <thead>
               <tr className="border-b">
@@ -212,13 +283,19 @@ export default function OverviewPage() {
             <tbody className="divide-y divide-white/5">
               {recentPayments.map((p) => (
                 <tr key={p.id} className="ledger-row">
-                  <td className="text-muted-foreground px-5 py-3 font-mono">{paymentRef(p) ?? "—"}</td>
+                  <td className="text-muted-foreground px-5 py-3 font-mono">
+                    {paymentRef(p) ?? "—"}
+                  </td>
                   <td className="px-5 py-3">{borrowerName(borrowers, p.borrower_id)}</td>
                   <td className="px-5 py-3 text-right font-mono tabular-nums">
                     {formatKES(p.amount)}
                   </td>
-                  <td className="text-muted-foreground px-5 py-3 font-mono text-xs">{channelLabel(p.channel)}</td>
-                  <td className="text-muted-foreground px-5 py-3">{formatShortDate(paymentDate(p))}</td>
+                  <td className="text-muted-foreground px-5 py-3 font-mono text-xs">
+                    {channelLabel(p.channel)}
+                  </td>
+                  <td className="text-muted-foreground px-5 py-3">
+                    {formatShortDate(paymentDate(p))}
+                  </td>
                   <td className="px-5 py-3 text-right">
                     <PaymentStatusBadge p={p} />
                   </td>

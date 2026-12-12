@@ -40,6 +40,8 @@ import {
   type Borrower,
   type StaffMember,
 } from "@/lib/data";
+import { branchName, sameBranchStaff, useBranches } from "@/lib/branches";
+import { BranchFilter, useBranchFilter } from "@/components/branch-filter";
 
 function AddBorrowerDialog() {
   const [open, setOpen] = useState(false);
@@ -87,9 +89,9 @@ function AddBorrowerDialog() {
             <DialogHeader>
               <DialogTitle className="font-display">Borrower created</DialogTitle>
               <DialogDescription>
-                Share these login details with the borrower — the password is shown only once
-                and can't be retrieved again. Generate a new one from the borrower's detail page
-                if it's lost.
+                Share these login details with the borrower — the password is shown only once and
+                can't be retrieved again. Generate a new one from the borrower's detail page if it's
+                lost.
               </DialogDescription>
             </DialogHeader>
             <div className="bg-muted/40 space-y-2 rounded-lg p-4 text-sm ring-1 ring-white/10">
@@ -141,7 +143,11 @@ function AddBorrowerDialog() {
                       {activeStaff.map((m) => (
                         <SelectItem key={m.id} value={m.id}>
                           {staffLabel(m)}
-                          {m.id === session?.user.id ? " (me)" : m.role === "super_admin" ? " (admin)" : ""}
+                          {m.id === session?.user.id
+                            ? " (me)"
+                            : m.role === "super_admin"
+                              ? " (admin)"
+                              : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -173,7 +179,8 @@ function AddBorrowerDialog() {
 
 function OwnerCell({ borrower, staff }: { borrower: Borrower; staff: StaffMember[] }) {
   const manageStaff = useManageStaff();
-  const active = staff.filter((m) => m.active);
+  // Borrowers stay in their branch, so only staff from the same branch can take them.
+  const active = sameBranchStaff(staff, borrower.branch_id);
 
   async function change(newOwner: string) {
     if (newOwner === borrower.officer_id) return;
@@ -190,7 +197,11 @@ function OwnerCell({ borrower, staff }: { borrower: Borrower; staff: StaffMember
   }
 
   return (
-    <Select value={borrower.officer_id ?? ""} onValueChange={change} disabled={manageStaff.isPending}>
+    <Select
+      value={borrower.officer_id ?? ""}
+      onValueChange={change}
+      disabled={manageStaff.isPending}
+    >
       <SelectTrigger className="h-8 w-[170px] text-xs">
         <SelectValue placeholder="Unassigned" />
       </SelectTrigger>
@@ -208,6 +219,7 @@ function OwnerCell({ borrower, staff }: { borrower: Borrower; staff: StaffMember
 function BorrowerRow({
   borrower,
   staff,
+  branchLabel,
   showOwner,
   onReset,
   selected,
@@ -215,6 +227,7 @@ function BorrowerRow({
 }: {
   borrower: Borrower;
   staff: StaffMember[];
+  branchLabel: string | null;
   showOwner: boolean;
   onReset: () => void;
   selected: boolean;
@@ -249,6 +262,11 @@ function BorrowerRow({
           <OwnerCell borrower={borrower} staff={staff} />
         </td>
       ) : null}
+      {branchLabel !== null ? (
+        <td className={`px-5 py-3 ${borrower.branch_id ? "" : "text-muted-foreground"}`}>
+          {branchLabel}
+        </td>
+      ) : null}
       <td className="px-5 py-3 text-right font-mono tabular-nums">{active}</td>
       <td className="px-5 py-3 text-right font-mono tabular-nums">{formatKES(owed)}</td>
       {showOwner ? (
@@ -280,9 +298,14 @@ function AssignDialog({
   const manageStaff = useManageStaff();
   const [working, setWorking] = useState(false);
 
-  // Anyone already owned by the target is skipped, so nothing pointless is sent.
-  const toMove = picked.filter((b) => b.officer_id !== target?.id);
-  const alreadyThere = picked.length - toMove.length;
+  // Anyone already owned by the target is skipped, so nothing pointless is sent. Borrowers in
+  // another branch are skipped too: borrowers never change branch.
+  const notTheirs = picked.filter((b) => b.officer_id !== target?.id);
+  const toMove = notTheirs.filter(
+    (b) => !b.branch_id || !target?.branch_id || b.branch_id === target.branch_id,
+  );
+  const otherBranch = notTheirs.length - toMove.length;
+  const alreadyThere = picked.length - notTheirs.length;
   const name = target ? staffLabel(target) : "";
 
   async function confirm() {
@@ -325,9 +348,14 @@ function AssignDialog({
           <DialogDescription>
             {toMove.length > 0
               ? `They'll show up in ${name}'s list straight away and leave their current owners' lists.`
-              : `Everyone selected already belongs to ${name}.`}
+              : otherBranch > 0
+                ? `The people selected are in a different branch from ${name}, so they can't be assigned to them.`
+                : `Everyone selected already belongs to ${name}.`}
             {toMove.length > 0 && alreadyThere > 0
               ? ` ${alreadyThere} already ${alreadyThere === 1 ? "belongs" : "belong"} to ${name} and will be skipped.`
+              : ""}
+            {toMove.length > 0 && otherBranch > 0
+              ? ` ${otherBranch} ${otherBranch === 1 ? "is" : "are"} in another branch and will be skipped (borrowers stay in their branch).`
               : ""}
           </DialogDescription>
         </DialogHeader>
@@ -358,7 +386,10 @@ function AssignDialog({
 
 export default function BorrowersIndexPage() {
   const { data: borrowers, isLoading } = useBorrowers();
-  const { role, session } = useAuth();
+  const { role, session, readOnly } = useAuth();
+  const { data: branches } = useBranches();
+  const branchFilter = useBranchFilter();
+  const showBranch = role === "super_admin" && (branches ?? []).length > 0;
   const { data: staff } = useStaff();
   const showOwner = role === "super_admin";
   const [resetting, setResetting] = useState<ResetTarget | null>(null);
@@ -371,15 +402,20 @@ export default function BorrowersIndexPage() {
 
   const activeStaff = (staff ?? []).filter((m) => m.active);
   const optionLabel = (m: StaffMember) =>
-    staffLabel(m) + (m.id === session?.user.id ? " (me)" : m.role === "super_admin" ? " (admin)" : "");
+    staffLabel(m) +
+    (m.id === session?.user.id ? " (me)" : m.role === "super_admin" ? " (admin)" : "");
 
   const shown = useMemo(() => {
     let list = searched ? searchBorrowersById(borrowers ?? [], searched) : (borrowers ?? []);
     if (showOwner && ownerFilter !== "all") {
-      list = list.filter((b) => (ownerFilter === "none" ? !b.officer_id : b.officer_id === ownerFilter));
+      list = list.filter((b) =>
+        ownerFilter === "none" ? !b.officer_id : b.officer_id === ownerFilter,
+      );
     }
+    if (branchFilter.active) list = list.filter((b) => branchFilter.matches(b.branch_id));
     return list;
-  }, [borrowers, searched, showOwner, ownerFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [borrowers, searched, showOwner, ownerFilter, branchFilter.value]);
 
   const shownIds = useMemo(() => shown.map((b) => b.id), [shown]);
   const headState = selectionState(selected, shownIds);
@@ -389,8 +425,8 @@ export default function BorrowersIndexPage() {
   );
   const hiddenPicked = picked.filter((b) => !shownIds.includes(b.id)).length;
   const target = activeStaff.find((m) => m.id === assignTo);
-  const filtering = !!searched || ownerFilter !== "all";
-  const columnCount = showOwner ? 8 : 5;
+  const filtering = !!searched || ownerFilter !== "all" || branchFilter.active;
+  const columnCount = (showOwner ? 8 : 5) + (showBranch ? 1 : 0);
 
   function runSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -404,7 +440,11 @@ export default function BorrowersIndexPage() {
 
   return (
     <AdminLayout>
-      <PageHeader eyebrow="Book" title="Borrowers" action={<AddBorrowerDialog />} />
+      <PageHeader
+        eyebrow="Book"
+        title="Borrowers"
+        action={readOnly ? undefined : <AddBorrowerDialog />}
+      />
       <div className="space-y-4 p-6 md:p-8">
         <form onSubmit={runSearch} className="flex flex-wrap items-center gap-2">
           <div className="relative w-full max-w-sm">
@@ -442,6 +482,7 @@ export default function BorrowersIndexPage() {
               </SelectContent>
             </Select>
           ) : null}
+          <BranchFilter filter={branchFilter} />
         </form>
 
         {showOwner && picked.length > 0 ? (
@@ -508,6 +549,7 @@ export default function BorrowersIndexPage() {
                 <Th>Phone</Th>
                 <Th>National ID</Th>
                 {showOwner ? <Th>Assigned to</Th> : null}
+                {showBranch ? <Th>Branch</Th> : null}
                 <Th right>Active loans</Th>
                 <Th right>Total owed</Th>
                 {showOwner ? <Th right>Actions</Th> : null}
@@ -536,6 +578,7 @@ export default function BorrowersIndexPage() {
                     key={b.id}
                     borrower={b}
                     staff={staff ?? []}
+                    branchLabel={showBranch ? branchName(branches, b.branch_id) : null}
                     showOwner={showOwner}
                     onReset={() => setResetting({ kind: "borrower", id: b.id, name: b.full_name })}
                     selected={selected.has(b.id)}

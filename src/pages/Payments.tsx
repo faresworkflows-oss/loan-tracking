@@ -31,11 +31,13 @@ import {
   paymentRef,
   useAllPayments,
   useBorrowers,
+  useLoans,
   useLoansForBorrower,
   useMatchPayment,
   useVoidPayment,
   type Payment,
 } from "@/lib/data";
+import { BranchFilter, useBranchFilter } from "@/components/branch-filter";
 
 function MatchDialog({ payment, onClose }: { payment: Payment | null; onClose: () => void }) {
   const [borrowerId, setBorrowerId] = useState("");
@@ -73,7 +75,9 @@ function MatchDialog({ payment, onClose }: { payment: Payment | null; onClose: (
         <DialogHeader>
           <DialogTitle className="font-display">Match payment</DialogTitle>
           <DialogDescription>
-            {payment ? `${paymentRef(payment) ?? payment.id} · ${formatKES(payment.amount)} from ${payment.phone}` : ""}
+            {payment
+              ? `${paymentRef(payment) ?? payment.id} · ${formatKES(payment.amount)} from ${payment.phone}`
+              : ""}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -175,7 +179,16 @@ function VoidDialog({ payment, onClose }: { payment: Payment | null; onClose: ()
 }
 
 export default function PaymentsPage() {
-  const { data: payments, isLoading } = useAllPayments();
+  const { data: allPayments, isLoading } = useAllPayments();
+  const { data: loans } = useLoans();
+  const branchFilter = useBranchFilter();
+  // A payment counts for its loan's branch; one not yet matched to a loan has no branch.
+  const loanBranch = new Map((loans ?? []).map((l) => [l.id, l.branch_id]));
+  const payments = branchFilter.active
+    ? (allPayments ?? []).filter((p) =>
+        branchFilter.matches(p.loan_id ? (loanBranch.get(p.loan_id) ?? null) : null),
+      )
+    : allPayments;
   const { data: borrowers } = useBorrowers();
   const [matching, setMatching] = useState<Payment | null>(null);
   const [voiding, setVoiding] = useState<Payment | null>(null);
@@ -187,7 +200,11 @@ export default function PaymentsPage() {
 
   return (
     <AdminLayout>
-      <PageHeader eyebrow="Collections" title="Payments" />
+      <PageHeader
+        eyebrow="Collections"
+        title="Payments"
+        action={<BranchFilter filter={branchFilter} />}
+      />
       <div className="p-6 md:p-8">
         <Panel title="All payments" meta={`${unmatched} unmatched`}>
           <TableWrap>
