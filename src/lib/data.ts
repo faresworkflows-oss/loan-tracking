@@ -6,7 +6,13 @@
  * a real Supabase query/mutation against the `loans` project schema.
  * ─────────────────────────────────────────────────────────────────────────
  */
-import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
 import { supabase } from "./supabaseClient";
 import { useAuth } from "./auth";
@@ -32,6 +38,8 @@ export interface Borrower {
   email: string | null;
   national_id: string | null;
   officer_id: string | null;
+  /** Fixed once set; null means Unassigned. */
+  branch_id: string | null;
 }
 
 export interface Installment {
@@ -63,6 +71,9 @@ export interface Loan {
   start_date: string;
   status: LoanStatus;
   outstanding_balance: number;
+  /** The branch the loan counts for; null means Unassigned. */
+  branch_id: string | null;
+  created_at: string | null;
   schedule: Installment[];
 }
 
@@ -188,6 +199,8 @@ function mapLoan(row: any): Loan {
     start_date: row.start_date,
     status: row.status,
     outstanding_balance: Number(row.outstanding_balance),
+    branch_id: row.branch_id ?? null,
+    created_at: row.created_at ?? null,
     schedule,
   };
 }
@@ -220,24 +233,62 @@ function mapPayment(row: any): Payment {
 
 /* ── Borrowers ────────────────────────────────────────────────────────── */
 
-const BORROWER_SELECT = "id, full_name, phone, email, national_id, officer_id";
+// "*" (not a column list) so the app keeps working whether or not the branches SQL has been run.
+const BORROWER_SELECT = "*";
+
+function mapBorrower(row: any): Borrower {
+  return {
+    id: row.id,
+    full_name: row.full_name,
+    phone: row.phone,
+    email: row.email ?? null,
+    national_id: row.national_id ?? null,
+    officer_id: row.officer_id ?? null,
+    branch_id: row.branch_id ?? null,
+  };
+}
+
+/* ── Viewing as an employee (super admin, read only) ─────────────────── */
+
+/**
+ * While the super admin views an employee's dashboard, every list below is cut down to exactly
+ * what that employee can see: their own clients, those clients' loans, payments and SMS, and
+ * their own activity. Returns null when not viewing.
+ */
+function useViewScope(): { officerId: string; borrowerIds: Set<string> } | null {
+  const { viewingAs } = useAuth();
+  const all = useQuery({
+    queryKey: ["borrowers"],
+    enabled: !!viewingAs,
+    queryFn: fetchAllBorrowers,
+  });
+  if (!viewingAs) return null;
+  const borrowerIds = new Set(
+    (all.data ?? []).filter((b) => b.officer_id === viewingAs.id).map((b) => b.id),
+  );
+  return { officerId: viewingAs.id, borrowerIds };
+}
+
+function scoped<T>(query: UseQueryResult<T>, filter: ((data: T) => T) | null): UseQueryResult<T> {
+  if (!filter || query.data === undefined) return query;
+  return { ...query, data: filter(query.data) } as UseQueryResult<T>;
+}
+
+async function fetchAllBorrowers(): Promise<Borrower[]> {
+  const { data, error } = await supabase.from("borrowers").select(BORROWER_SELECT).order("full_name");
+  if (error) throw error;
+  return (data as any[]).map(mapBorrower);
+}
 
 export function useBorrowers() {
-  return useQuery({
-    queryKey: ["borrowers"],
-    queryFn: async (): Promise<Borrower[]> => {
-      const { data, error } = await supabase
-        .from("borrowers")
-        .select(BORROWER_SELECT)
-        .order("full_name");
-      if (error) throw error;
-      return data;
-    },
-  });
+  const scope = useViewScope();
+  const query = useQuery({ queryKey: ["borrowers"], queryFn: fetchAllBorrowers });
+  return scoped(query, scope ? (rows) => rows.filter((b) => b.officer_id === scope.officerId) : null);
 }
 
 export function useBorrower(id: string | undefined) {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["borrowers", id],
     enabled: !!id,
     queryFn: async (): Promise<Borrower | null> => {
@@ -247,9 +298,10 @@ export function useBorrower(id: string | undefined) {
         .eq("id", id)
         .maybeSingle();
       if (error) throw error;
-      return data;
+      return data ? mapBorrower(data) : null;
     },
   });
+  return scoped(query, scope ? (b) => (b && b.officer_id === scope.officerId ? b : null) : null);
 }
 
 /** The signed-in borrower's own record, resolved from their auth session. */
@@ -265,7 +317,7 @@ export function useCurrentBorrower() {
         .eq("auth_user_id", session!.user.id)
         .maybeSingle();
       if (error) throw error;
-      return data;
+      return data ? mapBorrower(data) : null;
     },
   });
 }
@@ -302,7 +354,8 @@ export function useCreateBorrower() {
 const LOAN_SELECT = "*, repayment_schedule(*)";
 
 export function useLoans() {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["loans"],
     queryFn: async (): Promise<Loan[]> => {
       const { data, error } = await supabase
@@ -313,10 +366,12 @@ export function useLoans() {
       return data.map(mapLoan);
     },
   });
+  return scoped(query, scope ? (rows) => rows.filter((l) => scope.borrowerIds.has(l.borrower_id)) : null);
 }
 
 export function useLoan(id: string | undefined) {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["loans", id],
     enabled: !!id,
     queryFn: async (): Promise<Loan | null> => {
@@ -329,10 +384,12 @@ export function useLoan(id: string | undefined) {
       return data ? mapLoan(data) : null;
     },
   });
+  return scoped(query, scope ? (l) => (l && scope.borrowerIds.has(l.borrower_id) ? l : null) : null);
 }
 
 export function useLoansForBorrower(borrowerId: string | undefined) {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["loans", "borrower", borrowerId],
     enabled: !!borrowerId,
     queryFn: async (): Promise<Loan[]> => {
@@ -345,6 +402,7 @@ export function useLoansForBorrower(borrowerId: string | undefined) {
       return data.map(mapLoan);
     },
   });
+  return scoped(query, scope ? (rows) => rows.filter((l) => scope.borrowerIds.has(l.borrower_id)) : null);
 }
 
 /**
@@ -387,7 +445,8 @@ const PAYMENT_SELECT =
   "*, matched_installment:repayment_schedule!matched_installment_id(installment_no), recorder:admins!recorded_by(full_name, email)";
 
 export function useAllPayments() {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["payments"],
     queryFn: async (): Promise<Payment[]> => {
       const { data, error } = await supabase
@@ -398,10 +457,12 @@ export function useAllPayments() {
       return data.map(mapPayment);
     },
   });
+  return scoped(query, scope ? (rows) => rows.filter((p) => !!p.borrower_id && scope.borrowerIds.has(p.borrower_id)) : null);
 }
 
 export function usePaymentsForLoan(loanId: string | undefined) {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["payments", "loan", loanId],
     enabled: !!loanId,
     queryFn: async (): Promise<Payment[]> => {
@@ -414,10 +475,12 @@ export function usePaymentsForLoan(loanId: string | undefined) {
       return data.map(mapPayment);
     },
   });
+  return scoped(query, scope ? (rows) => rows.filter((p) => !!p.borrower_id && scope.borrowerIds.has(p.borrower_id)) : null);
 }
 
 export function usePaymentsForBorrower(borrowerId: string | undefined) {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["payments", "borrower", borrowerId],
     enabled: !!borrowerId,
     queryFn: async (): Promise<Payment[]> => {
@@ -430,6 +493,7 @@ export function usePaymentsForBorrower(borrowerId: string | undefined) {
       return data.map(mapPayment);
     },
   });
+  return scoped(query, scope ? (rows) => rows.filter((p) => !!p.borrower_id && scope.borrowerIds.has(p.borrower_id)) : null);
 }
 
 /**
@@ -594,7 +658,8 @@ export function usePenaltiesForLoan(loanId: string | undefined) {
 /* ── Notifications ────────────────────────────────────────────────────── */
 
 export function useNotifications() {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["notifications"],
     queryFn: async (): Promise<SmsLogEntry[]> => {
       const { data, error } = await supabase
@@ -605,6 +670,10 @@ export function useNotifications() {
       return data;
     },
   });
+  return scoped(
+    query,
+    scope ? (rows) => rows.filter((n) => !!n.borrower_id && scope.borrowerIds.has(n.borrower_id)) : null,
+  );
 }
 
 /* ── Portfolio summary (overview KPIs) ───────────────────────────────── */
@@ -661,6 +730,7 @@ export interface StaffMember {
   phone: string | null;
   active: boolean;
   created_at: string;
+  branch_id: string | null;
 }
 
 export function staffLabel(member: Pick<StaffMember, "full_name" | "email"> | undefined | null) {
@@ -680,12 +750,19 @@ export function useStaff() {
     queryKey: ["staff"],
     enabled: role === "super_admin",
     queryFn: async (): Promise<StaffMember[]> => {
-      const { data, error } = await supabase
-        .from("admins")
-        .select("id, role, full_name, email, phone, active, created_at")
-        .order("created_at");
+      // "*" so the app keeps working whether or not the branches SQL has been run.
+      const { data, error } = await supabase.from("admins").select("*").order("created_at");
       if (error) throw error;
-      return data as StaffMember[];
+      return (data as any[]).map((row) => ({
+        id: row.id,
+        role: row.role,
+        full_name: row.full_name ?? null,
+        email: row.email ?? null,
+        phone: row.phone ?? null,
+        active: !!row.active,
+        created_at: row.created_at,
+        branch_id: row.branch_id ?? null,
+      }));
     },
   });
 }
@@ -729,7 +806,8 @@ export interface ActivityEntry {
 
 /** Super admin sees everyone's activity; employees see only their own (RLS). */
 export function useActivity(limit = 200) {
-  return useQuery({
+  const scope = useViewScope();
+  const query = useQuery({
     queryKey: ["activity", limit],
     queryFn: async (): Promise<ActivityEntry[]> => {
       const { data, error } = await supabase
@@ -750,6 +828,7 @@ export function useActivity(limit = 200) {
       }));
     },
   });
+  return scoped(query, scope ? (rows) => rows.filter((a) => a.actor_id === scope.officerId) : null);
 }
 
 export interface OfficerPerformance extends StaffMember {

@@ -1,6 +1,7 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth, signOut } from "@/lib/auth";
+import { ViewingAsBanner } from "@/components/view-as";
 
 const NAV: { to: string; label: string; end: boolean; superOnly?: boolean }[] = [
   { to: "/", label: "Overview", end: true },
@@ -9,6 +10,7 @@ const NAV: { to: string; label: string; end: boolean; superOnly?: boolean }[] = 
   { to: "/borrowers", label: "Borrowers", end: false },
   { to: "/payments", label: "Payments", end: false },
   { to: "/notifications", label: "SMS Log", end: false },
+  { to: "/branches", label: "Branches", end: false, superOnly: true },
   { to: "/activity", label: "Activity", end: false, superOnly: true },
   { to: "/staff", label: "Staff", end: false, superOnly: true },
 ];
@@ -79,13 +81,7 @@ export function TableWrap({ children }: { children: ReactNode }) {
   );
 }
 
-export function Th({
-  children,
-  right,
-}: {
-  children: ReactNode;
-  right?: boolean;
-}) {
+export function Th({ children, right }: { children: ReactNode; right?: boolean }) {
   return (
     <th
       className={`text-muted-foreground px-5 py-3 text-[11px] font-medium tracking-[0.12em] uppercase ${
@@ -105,7 +101,7 @@ function navLinkClass(isActive: boolean, mobile = false) {
 }
 
 function AdminIdentity() {
-  const { session, role, staff } = useAuth();
+  const { session, realRole: role, staff, viewingAs } = useAuth();
   const navigate = useNavigate();
   const email = session?.user.email ?? "";
   const displayName = staff?.full_name || email;
@@ -126,12 +122,14 @@ function AdminIdentity() {
         <p className="truncate text-sm leading-none font-medium">{displayName || "Signed in"}</p>
         <p className="text-muted-foreground mt-1 text-[11px]">{roleLabel}</p>
         <div className="flex gap-3">
-          <NavLink
-            to="/account"
-            className="text-muted-foreground hover:text-foreground text-[11px] underline-offset-2 hover:underline"
-          >
-            Password
-          </NavLink>
+          {viewingAs ? null : (
+            <NavLink
+              to="/account"
+              className="text-muted-foreground hover:text-foreground text-[11px] underline-offset-2 hover:underline"
+            >
+              Password
+            </NavLink>
+          )}
           <button
             type="button"
             onClick={handleSignOut}
@@ -183,6 +181,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="min-w-0 flex-1">
+        <ViewingAsBanner />
         <nav className="flex gap-1 overflow-x-auto border-b px-4 py-3 md:hidden">
           {nav.map((item) => (
             <NavLink

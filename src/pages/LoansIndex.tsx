@@ -45,6 +45,8 @@ import {
   useStaff,
   type Loan,
 } from "@/lib/data";
+import { BranchFilter, useBranchFilter } from "@/components/branch-filter";
+import { branchName, useBranches } from "@/lib/branches";
 
 function OverdueCell({ loan }: { loan: Loan }) {
   const arrears = loanArrears(loan, todayLocal());
@@ -171,7 +173,10 @@ function CreateLoanDialog() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Payments</Label>
-              <Select value={frequency} onValueChange={(v) => setFrequency(v as RepaymentFrequency)}>
+              <Select
+                value={frequency}
+                onValueChange={(v) => setFrequency(v as RepaymentFrequency)}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -222,7 +227,8 @@ function CreateLoanDialog() {
               </div>
               <div className="flex justify-between border-t pt-2">
                 <span className="text-muted-foreground">
-                  {quote.installments} installment{quote.installments === 1 ? "" : "s"}, {info.short}
+                  {quote.installments} installment{quote.installments === 1 ? "" : "s"},{" "}
+                  {info.short}
                 </span>
                 <span className="font-mono font-bold tabular-nums">
                   {formatKES(quote.installmentAmount)}
@@ -260,6 +266,11 @@ export default function LoansIndexPage() {
   const { role } = useAuth();
   const { data: staff } = useStaff();
   const showOfficer = role === "super_admin";
+  const branchFilter = useBranchFilter();
+  const { data: branches } = useBranches();
+  const showBranch = showOfficer && (branches ?? []).length > 0;
+  const shown = (loans ?? []).filter((l) => branchFilter.matches(l.branch_id));
+  const columns = (showOfficer ? 8 : 7) + (showBranch ? 1 : 0);
 
   return (
     <AdminLayout>
@@ -268,14 +279,27 @@ export default function LoansIndexPage() {
         title="Loans"
         action={showOfficer ? <CreateLoanDialog /> : undefined}
       />
-      <div className="p-6 md:p-8">
-        <Panel title="All loans" meta={`${loans?.length ?? 0} total`}>
+      <div className="space-y-4 p-6 md:p-8">
+        <BranchFilter filter={branchFilter} />
+        <Panel
+          title={
+            branchFilter.active
+              ? `Loans · ${branchName(branches, branchFilter.value === "unassigned" ? null : branchFilter.value)}`
+              : "All loans"
+          }
+          meta={
+            branchFilter.active
+              ? `${shown.length} of ${loans?.length ?? 0}`
+              : `${loans?.length ?? 0} total`
+          }
+        >
           <TableWrap>
             <thead>
               <tr className="border-b">
                 <Th>Loan</Th>
                 <Th>Borrower</Th>
                 {showOfficer ? <Th>Assigned to</Th> : null}
+                {showBranch ? <Th>Branch</Th> : null}
                 <Th right>Principal</Th>
                 <Th right>Balance</Th>
                 <Th right>Overdue</Th>
@@ -286,12 +310,12 @@ export default function LoansIndexPage() {
             <tbody className="divide-y divide-white/5">
               {isLoading ? (
                 <tr>
-                  <td colSpan={showOfficer ? 8 : 7} className="text-muted-foreground px-5 py-8 text-center">
+                  <td colSpan={columns} className="text-muted-foreground px-5 py-8 text-center">
                     Loading…
                   </td>
                 </tr>
               ) : (
-                (loans ?? []).map((l) => (
+                shown.map((l) => (
                   <tr key={l.id} className="ledger-row">
                     <td className="px-5 py-3">
                       <Link
@@ -308,6 +332,11 @@ export default function LoansIndexPage() {
                           staff,
                           borrowers?.find((b) => b.id === l.borrower_id)?.officer_id ?? null,
                         )}
+                      </td>
+                    ) : null}
+                    {showBranch ? (
+                      <td className={`px-5 py-3 ${l.branch_id ? "" : "text-muted-foreground"}`}>
+                        {branchName(branches, l.branch_id)}
                       </td>
                     ) : null}
                     <td className="px-5 py-3 text-right font-mono tabular-nums">

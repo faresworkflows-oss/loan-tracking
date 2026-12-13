@@ -22,6 +22,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ResetPasswordDialog, type ResetTarget } from "@/components/reset-password-dialog";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { StaffDashboardLink } from "@/components/view-as";
+import { branchName, useBranches, useSetStaffBranch } from "@/lib/branches";
 import { useAuth } from "@/lib/auth";
 import { formatKES } from "@/lib/format";
 import { staffLabel, useManageStaff, usePerformance, type OfficerPerformance } from "@/lib/data";
@@ -242,9 +245,7 @@ function ReassignDialog({
     <Dialog open={!!member} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="font-display">
-            Move {staffLabel(member)}'s clients
-          </DialogTitle>
+          <DialogTitle className="font-display">Move {staffLabel(member)}'s clients</DialogTitle>
           <DialogDescription>
             All {member?.clients} of their clients move to the person you choose. Loans keep a
             record of who originally created them.
@@ -264,6 +265,193 @@ function ReassignDialog({
   );
 }
 
+const NO_ONE = "__none__";
+
+/**
+ * Give an employee their first branch, transfer them, or correct a wrong branch.
+ * Transfer: their clients stay in the old branch (borrowers never change branch) and go to
+ * someone there, or to no one. Correction: clients and their loans move with them.
+ */
+function StaffBranchDialog({
+  member,
+  staff,
+  onClose,
+}: {
+  member: OfficerPerformance | null;
+  staff: OfficerPerformance[];
+  onClose: () => void;
+}) {
+  const { data: branches } = useBranches();
+  const setStaffBranch = useSetStaffBranch();
+  const [branchId, setBranchId] = useState("");
+  const [mode, setMode] = useState<"transfer" | "correction">("transfer");
+  const [handover, setHandover] = useState("");
+  const [reason, setReason] = useState("");
+
+  const first = !member?.branch_id;
+  const open = (branches ?? []).filter((b) => b.active && b.id !== member?.branch_id);
+  const oldBranchStaff = staff.filter(
+    (r) => r.active && r.id !== member?.id && r.branch_id === member?.branch_id,
+  );
+  const clients = member?.clients ?? 0;
+  const needsHandover = !first && mode === "transfer" && clients > 0;
+
+  function close() {
+    setBranchId("");
+    setMode("transfer");
+    setHandover("");
+    setReason("");
+    onClose();
+  }
+
+  async function confirm() {
+    if (!member || !branchId) return;
+    try {
+      await setStaffBranch.mutateAsync({
+        staffId: member.id,
+        branchId,
+        ...(first
+          ? {}
+          : {
+              mode,
+              handoverTo: needsHandover && handover !== NO_ONE ? handover : null,
+              reason,
+            }),
+      });
+      const to = branchName(branches, branchId);
+      toast.success(
+        first
+          ? `${staffLabel(member)} is now in ${to}`
+          : mode === "transfer"
+            ? `${staffLabel(member)} transferred to ${to}`
+            : `${staffLabel(member)}'s branch corrected to ${to}`,
+      );
+      close();
+    } catch (err) {
+      toast.error("Could not change the branch", { description: (err as Error).message });
+    }
+  }
+
+  const canConfirm =
+    !!branchId &&
+    (first || reason.trim().length >= 3) &&
+    (!needsHandover || !!handover) &&
+    !setStaffBranch.isPending;
+
+  return (
+    <Dialog open={!!member} onOpenChange={(o) => !o && close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-display">
+            {first ? `Set ${staffLabel(member)}'s branch` : `Change ${staffLabel(member)}'s branch`}
+          </DialogTitle>
+          <DialogDescription>
+            {first
+              ? clients > 0
+                ? `Their ${clients} current client(s) and those clients' loans will be in this branch too.`
+                : "New clients they add will be in this branch."
+              : `Currently in ${branchName(branches, member?.branch_id)}.`}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          {first ? null : (
+            <RadioGroup
+              value={mode}
+              onValueChange={(v) => setMode(v as "transfer" | "correction")}
+              className="space-y-2"
+            >
+              <label className="flex items-start gap-3 text-sm">
+                <RadioGroupItem value="transfer" className="mt-0.5" />
+                <span>
+                  <span className="font-medium">Transfer</span>
+                  <span className="text-muted-foreground block text-xs">
+                    They move to a new branch. Their clients and loans stay in{" "}
+                    {branchName(branches, member?.branch_id)}.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3 text-sm">
+                <RadioGroupItem value="correction" className="mt-0.5" />
+                <span>
+                  <span className="font-medium">Correct a mistake</span>
+                  <span className="text-muted-foreground block text-xs">
+                    They were put in the wrong branch. Their clients and those clients' loans move
+                    with them.
+                  </span>
+                </span>
+              </label>
+            </RadioGroup>
+          )}
+
+          <div className="space-y-2">
+            <Label>{first ? "Branch" : "New branch"}</Label>
+            <Select value={branchId} onValueChange={setBranchId}>
+              <SelectTrigger>
+                <SelectValue placeholder={open.length ? "Choose a branch" : "Add a branch first"} />
+              </SelectTrigger>
+              <SelectContent>
+                {open.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {needsHandover ? (
+            <div className="space-y-2">
+              <Label>Who takes over their {clients} client(s)?</Label>
+              <Select value={handover} onValueChange={setHandover}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Choose someone in the same branch" />
+                </SelectTrigger>
+                <SelectContent>
+                  {oldBranchStaff.map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      {staffLabel(o)}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={NO_ONE}>No one for now (clients become unassigned)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          {first ? null : (
+            <div className="space-y-2">
+              <Label htmlFor="branch_reason">Reason</Label>
+              <Input
+                id="branch_reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={
+                  mode === "transfer"
+                    ? "e.g. Moved to open the new branch"
+                    : "e.g. Entered in the wrong branch"
+                }
+              />
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button onClick={confirm} disabled={!canConfirm}>
+            {setStaffBranch.isPending
+              ? "Saving…"
+              : first
+                ? "Set branch"
+                : mode === "transfer"
+                  ? "Transfer"
+                  : "Correct branch"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function StaffPage() {
   const { session } = useAuth();
   const { isLoading, rows } = usePerformance();
@@ -271,10 +459,18 @@ export default function StaffPage() {
   const [deactivating, setDeactivating] = useState<OfficerPerformance | null>(null);
   const [reassigning, setReassigning] = useState<OfficerPerformance | null>(null);
   const [resetting, setResetting] = useState<ResetTarget | null>(null);
+  const [changingBranch, setChangingBranch] = useState<OfficerPerformance | null>(null);
+  const { data: branches } = useBranches();
+  const hasBranches = (branches ?? []).length > 0;
 
   const activeStaff = rows.filter((r) => r.active);
+  // Clients can only go to someone in the same branch (borrowers never change branch).
   const othersFor = (member: OfficerPerformance | null) =>
-    activeStaff.filter((r) => r.id !== member?.id);
+    activeStaff.filter(
+      (r) =>
+        r.id !== member?.id &&
+        (!member?.branch_id || !r.branch_id || r.branch_id === member.branch_id),
+    );
 
   async function reactivate(member: OfficerPerformance) {
     try {
@@ -289,11 +485,16 @@ export default function StaffPage() {
     <AdminLayout>
       <PageHeader eyebrow="Team" title="Staff" action={<AddEmployeeDialog />} />
       <div className="p-6 md:p-8">
+        <p className="text-muted-foreground mb-4 text-sm">
+          Click a name to open that person's dashboard, read only, exactly as they see it.
+          {hasBranches ? null : " Add branches on the Branches page to put staff in branches."}
+        </p>
         <Panel title="Employees" meta={`${activeStaff.length} active`}>
           <TableWrap>
             <thead>
               <tr className="border-b">
                 <Th>Name</Th>
+                <Th>Branch</Th>
                 <Th>Phone</Th>
                 <Th right>Clients</Th>
                 <Th right>Active loans</Th>
@@ -307,7 +508,7 @@ export default function StaffPage() {
             <tbody className="divide-y divide-white/5">
               {isLoading ? (
                 <tr>
-                  <td colSpan={9} className="text-muted-foreground px-5 py-8 text-center">
+                  <td colSpan={10} className="text-muted-foreground px-5 py-8 text-center">
                     Loading…
                   </td>
                 </tr>
@@ -316,7 +517,7 @@ export default function StaffPage() {
                   <tr key={m.id} className="ledger-row">
                     <td className="px-5 py-3">
                       <p className="font-medium">
-                        {staffLabel(m)}
+                        <StaffDashboardLink member={m} />
                         {m.id === session?.user.id ? (
                           <span className="text-muted-foreground ml-2 text-xs">(you)</span>
                         ) : null}
@@ -325,6 +526,13 @@ export default function StaffPage() {
                         {m.role === "super_admin" ? "Super admin" : "Employee"}
                         {m.email ? ` · ${m.email}` : ""}
                       </p>
+                    </td>
+                    <td className="px-5 py-3">
+                      {m.branch_id ? (
+                        branchName(branches, m.branch_id)
+                      ) : (
+                        <span className="text-muted-foreground">No branch</span>
+                      )}
                     </td>
                     <td className="text-muted-foreground px-5 py-3 font-mono">{m.phone ?? "—"}</td>
                     <td className="px-5 py-3 text-right font-mono tabular-nums">{m.clients}</td>
@@ -347,6 +555,15 @@ export default function StaffPage() {
                     </td>
                     <td className="px-5 py-3 text-right">
                       <div className="flex flex-wrap justify-end gap-2">
+                        {m.active && hasBranches ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setChangingBranch(m)}
+                          >
+                            {m.branch_id ? "Change branch" : "Set branch"}
+                          </Button>
+                        ) : null}
                         {m.active && m.clients > 0 && othersFor(m).length > 0 ? (
                           <Button size="sm" variant="secondary" onClick={() => setReassigning(m)}>
                             Move clients
@@ -394,6 +611,11 @@ export default function StaffPage() {
         onClose={() => setDeactivating(null)}
       />
       <ResetPasswordDialog target={resetting} onClose={() => setResetting(null)} />
+      <StaffBranchDialog
+        member={changingBranch}
+        staff={rows}
+        onClose={() => setChangingBranch(null)}
+      />
       <ReassignDialog
         member={reassigning}
         others={othersFor(reassigning)}

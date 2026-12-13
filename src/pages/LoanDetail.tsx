@@ -27,6 +27,8 @@ import {
   loanOutstanding,
   loanPaid,
 } from "@/lib/data";
+import { CorrectLoanBranchDialog } from "@/components/branch-correction-dialog";
+import { branchName, useBranches } from "@/lib/branches";
 
 export default function LoanDetailPage() {
   const { loanId } = useParams<{ loanId: string }>();
@@ -37,6 +39,9 @@ export default function LoanDetailPage() {
   const requestStkPush = useRequestStkPush();
   const [recordOpen, setRecordOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const { data: branches } = useBranches();
+  const hasBranches = (branches ?? []).length > 0;
   // Only the super admin handles money; employees can only look.
   const isSuperAdmin = useAuth().role === "super_admin";
   const today = todayLocal();
@@ -82,13 +87,20 @@ export default function LoanDetailPage() {
   return (
     <AdminLayout>
       <PageHeader
-        eyebrow="Loan detail"
+        eyebrow={
+          hasBranches ? `Loan detail · ${branchName(branches, loan.branch_id)}` : "Loan detail"
+        }
         title={`${loan.ref} · ${borrower?.full_name ?? "…"}`}
         action={
           <div className="flex items-center gap-5">
             {isSuperAdmin && loan.rate_period === "week" ? (
               <Button variant="outline" onClick={() => setEditOpen(true)}>
                 Edit loan
+              </Button>
+            ) : null}
+            {isSuperAdmin && hasBranches ? (
+              <Button variant="outline" onClick={() => setBranchOpen(true)}>
+                Change branch
               </Button>
             ) : null}
             {isSuperAdmin && loan.status !== "completed" ? (
@@ -133,7 +145,10 @@ export default function LoanDetailPage() {
           </TabsList>
 
           <TabsContent value="schedule" className="mt-6">
-            <Panel title="Repayment schedule" meta={`${loan.schedule.length} installments · ${loanRateSummary(loan)}`}>
+            <Panel
+              title="Repayment schedule"
+              meta={`${loan.schedule.length} installments · ${loanRateSummary(loan)}`}
+            >
               <TableWrap>
                 <thead>
                   <tr className="border-b">
@@ -170,7 +185,9 @@ export default function LoanDetailPage() {
                               size="sm"
                               variant="secondary"
                               disabled={requestStkPush.isPending}
-                              onClick={() => handleRequestPayment(i.id, i.amount_due - i.amount_paid)}
+                              onClick={() =>
+                                handleRequestPayment(i.id, i.amount_due - i.amount_paid)
+                              }
                             >
                               {requestStkPush.isPending ? "Sending…" : "Request STK"}
                             </Button>
@@ -262,7 +279,9 @@ export default function LoanDetailPage() {
                       <td className="text-coral px-5 py-3 text-right font-mono tabular-nums">
                         {formatKES(p.amount)}
                       </td>
-                      <td className="text-muted-foreground px-5 py-3">{formatDate(p.charged_at)}</td>
+                      <td className="text-muted-foreground px-5 py-3">
+                        {formatDate(p.charged_at)}
+                      </td>
                     </tr>
                   ))}
                   {penalties.length === 0 ? (
@@ -282,8 +301,20 @@ export default function LoanDetailPage() {
       {isSuperAdmin ? (
         <>
           <RecordPaymentDialog loan={loan} open={recordOpen} onOpenChange={setRecordOpen} />
-          <EditLoanDialog loan={loan} locked={amountLocked} open={editOpen} onOpenChange={setEditOpen} />
+          <EditLoanDialog
+            loan={loan}
+            locked={amountLocked}
+            open={editOpen}
+            onOpenChange={setEditOpen}
+          />
         </>
+      ) : null}
+      {isSuperAdmin ? (
+        <CorrectLoanBranchDialog
+          loan={loan}
+          open={branchOpen}
+          onClose={() => setBranchOpen(false)}
+        />
       ) : null}
     </AdminLayout>
   );

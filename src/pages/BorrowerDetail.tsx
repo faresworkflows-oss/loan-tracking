@@ -19,6 +19,8 @@ import {
   loanOutstanding,
   loanTermLabel,
 } from "@/lib/data";
+import { CorrectBorrowerBranchDialog } from "@/components/branch-correction-dialog";
+import { branchName, useBranches } from "@/lib/branches";
 
 export default function BorrowerDetailPage() {
   const { borrowerId } = useParams<{ borrowerId: string }>();
@@ -26,6 +28,9 @@ export default function BorrowerDetailPage() {
   const { data: theirLoans } = useLoansForBorrower(borrowerId);
   const { data: theirPayments } = usePaymentsForBorrower(borrowerId);
   const [editOpen, setEditOpen] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const { data: branches } = useBranches();
+  const hasBranches = (branches ?? []).length > 0;
   const isSuperAdmin = useAuth().role === "super_admin";
 
   if (borrowerLoading) {
@@ -51,13 +56,22 @@ export default function BorrowerDetailPage() {
   return (
     <AdminLayout>
       <PageHeader
-        eyebrow="Borrower detail"
+        eyebrow={
+          hasBranches
+            ? `Borrower detail · ${branchName(branches, borrower.branch_id)}`
+            : "Borrower detail"
+        }
         title={borrower.full_name}
         action={
           <div className="flex items-center gap-5">
             {isSuperAdmin ? (
               <Button variant="outline" onClick={() => setEditOpen(true)}>
                 Edit details
+              </Button>
+            ) : null}
+            {isSuperAdmin && hasBranches ? (
+              <Button variant="outline" onClick={() => setBranchOpen(true)}>
+                Change branch
               </Button>
             ) : null}
             <div className="text-right">
@@ -145,11 +159,15 @@ export default function BorrowerDetailPage() {
             <tbody className="divide-y divide-white/5">
               {payments.map((p) => (
                 <tr key={p.id} className="ledger-row">
-                  <td className="text-muted-foreground px-5 py-3 font-mono">{paymentRef(p) ?? "—"}</td>
+                  <td className="text-muted-foreground px-5 py-3 font-mono">
+                    {paymentRef(p) ?? "—"}
+                  </td>
                   <td className="px-5 py-3 text-right font-mono tabular-nums">
                     {formatKES(p.amount)}
                   </td>
-                  <td className="text-muted-foreground px-5 py-3 font-mono text-xs">{channelLabel(p.channel)}</td>
+                  <td className="text-muted-foreground px-5 py-3 font-mono text-xs">
+                    {channelLabel(p.channel)}
+                  </td>
                   <td className="text-muted-foreground px-5 py-3">{formatDate(paymentDate(p))}</td>
                   <td className="px-5 py-3">
                     <RecordedBy p={p} />
@@ -166,6 +184,14 @@ export default function BorrowerDetailPage() {
       </div>
       {isSuperAdmin ? (
         <EditBorrowerDialog borrower={borrower} open={editOpen} onOpenChange={setEditOpen} />
+      ) : null}
+      {isSuperAdmin ? (
+        <CorrectBorrowerBranchDialog
+          borrower={borrower}
+          loans={loans}
+          open={branchOpen}
+          onClose={() => setBranchOpen(false)}
+        />
       ) : null}
     </AdminLayout>
   );

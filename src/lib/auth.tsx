@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "./supabaseClient";
+import { setReadOnlyMode, supabase } from "./supabaseClient";
 
 export type Role = "super_admin" | "officer" | "borrower" | null;
 
@@ -17,12 +17,53 @@ interface AuthState {
   loading: boolean;
 }
 
-const AuthContext = createContext<AuthState>({
+/** The employee whose dashboard the super admin is looking at (read only). */
+export interface ViewingAs {
+  id: string;
+  name: string;
+}
+
+interface AuthContextValue extends AuthState {
+  /** The signed-in person's own role, even while viewing as an employee. */
+  realRole: Role;
+  viewingAs: ViewingAs | null;
+  /** True while viewing as an employee: nothing may be changed. */
+  readOnly: boolean;
+  startViewingAs: (employee: ViewingAs) => void;
+  stopViewingAs: () => void;
+}
+
+const AuthContext = createContext<AuthContextValue>({
   session: null,
   role: null,
   staff: null,
   loading: true,
+  realRole: null,
+  viewingAs: null,
+  readOnly: false,
+  startViewingAs: () => {},
+  stopViewingAs: () => {},
 });
+
+const VIEW_AS_KEY = "4us.viewingAs";
+
+function loadViewingAs(): ViewingAs | null {
+  try {
+    const raw = sessionStorage.getItem(VIEW_AS_KEY);
+    return raw ? (JSON.parse(raw) as ViewingAs) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveViewingAs(value: ViewingAs | null) {
+  try {
+    if (value) sessionStorage.setItem(VIEW_AS_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(VIEW_AS_KEY);
+  } catch {
+    // Storage can be unavailable; viewing-as then simply lasts until the page reloads.
+  }
+}
 
 export function isStaffRole(role: Role) {
   return role === "super_admin" || role === "officer";
@@ -43,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: true,
   });
   const resolvedUserId = useRef<string | null>(null);
+  const [viewingAsState, setViewingAsState] = useState<ViewingAs | null>(loadViewingAs);
 
   useEffect(() => {
     let active = true;
@@ -99,10 +141,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [queryClient]);
 
-  return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;
+  // Only the super admin can view as an employee; anyone else just sees their own app.
+  const viewingAs = state.role === "super_admin" ? viewingAsState : null;
+  const readOnly = !!viewingAs;
+
+  // Set during render as well as in the effect, so no write can slip out on the first frame.
+  setReadOnlyMode(readOnly);
+  useEffect(() => {
+    setReadOnlyMode(readOnly);
+  }, [readOnly]);
+
+  useEffect(() => {
+    if (!state.loading && state.role !== "super_admin" && viewingAsState) {
+      saveViewingAs(null);
+      setViewingAsState(null);
+    }
+  }, [state.loading, state.role, viewingAsState]);
+
+  const value: AuthContextValue = {
+    ...state,
+    // While viewing, the app behaves exactly as it does for that employee.
+    role: viewingAs ? "officer" : state.role,
+    realRole: state.role,
+    viewingAs,
+    readOnly,
+    startViewingAs: (employee) => {
+      saveViewingAs(employee);
+      setViewingAsState(employee);
+    },
+    stopViewingAs: () => {
+      saveViewingAs(null);
+      setViewingAsState(null);
+    },
+  };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth(): AuthState {
+export function useAuth(): AuthContextValue {
   return useContext(AuthContext);
 }
 
