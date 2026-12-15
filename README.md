@@ -2,7 +2,7 @@
 
 A loan tracking app for a single lender. Staff record borrowers and loans, repayments come in through M-Pesa (STK Push and till/C2B) or are entered by hand, and borrowers get SMS updates and a read-only portal showing their balance and statement.
 
-Live: https://loan-tracking-a2ni.netlify.app
+Live: https://4us-lending.netlify.app
 
 ## Features
 
