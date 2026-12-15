@@ -1,0 +1,20 @@
+# Netlify hosting for the 4us lending app (Vite + React single-page app).
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Every route (/loans, /staff, /branches/…) is handled by the app itself, so send them all to
+# index.html. Files that exist (assets, favicon) are still served directly.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Built files have hashed names, so they can be cached for a long time.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
