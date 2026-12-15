@@ -2,7 +2,7 @@
 
 A loan tracking app for a single lender. Staff record borrowers and loans, repayments come in through M-Pesa (STK Push and till/C2B) or are entered by hand, and borrowers get SMS updates and a read-only portal showing their balance and statement.
 
-Live: https://loan-tracking-alpha.vercel.app
+Live: https://loan-tracking-a2ni.netlify.app
 
 ## Features
 
@@ -57,7 +57,7 @@ The interest calculation lives in the `create_loan` Postgres function. `src/lib/
 - **Payments**: Safaricom M-Pesa Daraja API (STK Push and C2B)
 - **SMS**: Africa's Talking
 - **Scheduling**: n8n calls the daily notifications function once a day
-- **Hosting**: Vercel
+- **Hosting**: Netlify (build settings in `netlify.toml`)
 
 ## Project structure
 
@@ -112,7 +112,7 @@ Use the `loans-test` Supabase project for local development, so testing never to
 
 ## Environment variables
 
-**Frontend** (`.env` locally, and the Vercel project settings for deployments)
+**Frontend** (`.env` locally, and Netlify → Project configuration → Environment variables for deployments. They are built into the app, so redeploy after changing them)
 
 | Variable | Value |
 | --- | --- |
@@ -136,7 +136,7 @@ Never commit `.env` or any of these secrets.
 
 ## Deployment
 
-- **Frontend**: Vercel builds and deploys from `main` automatically.
+- **Frontend**: Netlify builds and deploys from `main` automatically (`netlify.toml` holds the build command and the rule that sends every page to the app).
 - **Edge functions**: deploy from the Supabase dashboard, or with `supabase functions deploy <name>`.
 - **Database changes**: run the files in `supabase/migrations/` in the Supabase SQL Editor, on `loans-test` first and then on the live project.
 - **Daily job**: an n8n workflow calls `daily-notifications` once a day with the `x-cron-secret` header.
